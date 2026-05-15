@@ -1,0 +1,9 @@
+# mTLS STRICT in production - all service-to-service traffic encrypted
+apiVersion: security.istio.io/v1beta1
+kind: PeerAuthentication
+metadata:
+  name: default
+  namespace: banking
+spec:
+  mtls:
+    mode: STRICT

@@ -1,0 +1,57 @@
+{{- if and (include "banking-platform.linkerd" .) .Values.canary.enabled }}
+# Flagger MetricTemplates for Linkerd Viz Prometheus (required when mesh.provider=linkerd)
+apiVersion: flagger.app/v1beta1
+kind: MetricTemplate
+metadata:
+  name: success-rate
+  namespace: {{ .Values.global.namespace }}
+spec:
+  provider:
+    type: prometheus
+    address: http://prometheus.linkerd-viz.svc.cluster.local:9090
+  query: |
+    sum(
+      rate(
+        response_total{
+          namespace="{{ namespace }}",
+          deployment=~"{{ target }}",
+          classification!="failure",
+          direction="{{ variables.direction }}"
+        }[{{ interval }}]
+      )
+    )
+    /
+    sum(
+      rate(
+        response_total{
+          namespace="{{ namespace }}",
+          deployment=~"{{ target }}",
+          direction="{{ variables.direction }}"
+        }[{{ interval }}]
+      )
+    )
+    * 100
+---
+apiVersion: flagger.app/v1beta1
+kind: MetricTemplate
+metadata:
+  name: latency
+  namespace: {{ .Values.global.namespace }}
+spec:
+  provider:
+    type: prometheus
+    address: http://prometheus.linkerd-viz.svc.cluster.local:9090
+  query: |
+    histogram_quantile(
+      0.99,
+      sum(
+        rate(
+          response_latency_ms_bucket{
+            namespace="{{ namespace }}",
+            deployment=~"{{ target }}",
+            direction="{{ variables.direction }}"
+          }[{{ interval }}]
+        )
+      ) by (le)
+    )
+{{- end }}

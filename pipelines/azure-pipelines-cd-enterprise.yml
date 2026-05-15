@@ -1,0 +1,146 @@
+# Enterprise CD Pipeline – Deploy to NonProd → Staging → Production
+# Uses Azure DevOps Environments for approvals; GitOps (ArgoCD) does actual deploy.
+# Trigger: CI completes and produces image tag; or manual with RELEASE_TAG.
+
+trigger: none  # CD triggered by CI completion (pipeline resource) or manual
+
+resources:
+  pipelines:
+    - pipeline: ci  # Consume artifact (e.g. build-summary) and use same image tag
+      source: 'Banking-Platform-CI'  # Set to your CI pipeline name
+      project: $(System.TeamProject)
+      branch: main
+  repositories:
+    - repository: self
+
+pool:
+  vmImage: 'ubuntu-latest'
+
+variables:
+  - group: banking-platform-shared
+  - group: banking-platform-prod
+  - name: imageTag
+    value: $(Build.BuildId)
+
+stages:
+  # ---------------------------------------------------------------------------
+  # Prepare: set release tag (use RELEASE_TAG when running CD manually)
+  # ---------------------------------------------------------------------------
+  - stage: Prepare
+    displayName: 'Prepare'
+    jobs:
+      - job: SetReleaseTag
+        displayName: 'Set release tag'
+        steps:
+          - script: |
+              if [ -n "$(RELEASE_TAG)" ]; then
+                echo "##vso[task.setvariable variable=imageTag;isOutput=true]$(RELEASE_TAG)"
+              else
+                echo "##vso[task.setvariable variable=imageTag;isOutput=true]$(Build.BuildId)"
+              fi
+            name: vars
+            displayName: 'Set imageTag (RELEASE_TAG or Build.BuildId)'
+
+  # ---------------------------------------------------------------------------
+  # NonProd: auto-deploy (update Git; ArgoCD syncs)
+  # ---------------------------------------------------------------------------
+  - stage: DeployNonProd
+    displayName: 'Deploy to NonProd'
+    dependsOn: Prepare
+    variables:
+      imageTag: $[ stageDependencies.Prepare.SetReleaseTag.outputs['vars.imageTag'] ]
+    jobs:
+      - deployment: UpdateNonProdManifest
+        displayName: 'Update NonProd manifest'
+        environment: 'nonprod'
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - checkout: self
+                  persistCredentials: true
+                - script: |
+                    echo "Image tag for NonProd: $(imageTag)"
+                    # Update Helm values or Kustomize overlay (e.g. with yq or sed)
+                    # Example: yq e ".imageTag = \"$(imageTag)\"" -i charts/banking-platform/values-nonprod.yaml
+                    echo "NonProd manifest would be updated to tag $(imageTag). ArgoCD will sync."
+                  displayName: 'Update NonProd image tag in Git'
+                - task: Bash@3
+                  inputs:
+                    targetType: 'inline'
+                    script: |
+                      # Optional: commit and push (or use ArgoCD Image Updater / separate process)
+                      # git add . && git commit -m "chore(nonprod): image tag $(imageTag)" && git push origin main
+                      echo "Trigger ArgoCD sync or push from release pipeline as needed."
+                    displayName: 'Commit and push (optional)'
+
+  # ---------------------------------------------------------------------------
+  # Staging: optional gate; deploy to staging environment
+  # ---------------------------------------------------------------------------
+  - stage: DeployStaging
+    displayName: 'Deploy to Staging'
+    dependsOn: DeployNonProd
+    variables:
+      imageTag: $[ stageDependencies.Prepare.SetReleaseTag.outputs['vars.imageTag'] ]
+    condition: and(succeeded(), eq(variables['DeployStaging'], 'true'))
+    jobs:
+      - deployment: UpdateStagingManifest
+        displayName: 'Update Staging manifest'
+        environment: 'staging'  # Add approval in Azure DevOps → Environments → staging
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - checkout: self
+                - script: |
+                    echo "Staging deploy with image tag: $(imageTag)"
+                  displayName: 'Update Staging (e.g. staging overlay)'
+
+  # ---------------------------------------------------------------------------
+  # Production: manual approval + update prod manifest; ArgoCD + Flagger canary
+  # ---------------------------------------------------------------------------
+  - stage: DeployProduction
+    displayName: 'Deploy to Production'
+    dependsOn: DeployNonProd  # Run Prod after NonProd; Staging is optional
+    variables:
+      imageTag: $[ stageDependencies.Prepare.SetReleaseTag.outputs['vars.imageTag'] ]
+    condition: and(succeeded(), eq(variables['DeployProduction'], 'true'))
+    jobs:
+      - deployment: UpdateProdManifest
+        displayName: 'Update Production manifest'
+        environment: 'production'  # Add approval gate in Azure DevOps → Environments → production
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - checkout: self
+                  persistCredentials: true
+                - script: |
+                    echo "Production release tag: $(imageTag)"
+                  displayName: 'Production release tag'
+                - script: |
+                    # Update prod overlay (Helm values or Kustomize) to $(imageTag)
+                    # yq e ".imageTag = \"$(imageTag)\"" -i charts/banking-platform/values-prod.yaml
+                    echo "Prod overlay would be updated to $(imageTag). ArgoCD syncs; Flagger runs canary."
+                  displayName: 'Update Prod overlay in Git'
+                - task: GitPush@0
+                  inputs:
+                    commitMessage: 'release(prod): image tag $(imageTag)'
+                    branch: 'main'
+                  displayName: 'Push to Git – ArgoCD sync + Flagger canary'
+
+  # ---------------------------------------------------------------------------
+  # Post-deploy: optional validation / smoke test
+  # ---------------------------------------------------------------------------
+  - stage: Validate
+    displayName: 'Post-deploy validation'
+    dependsOn: DeployProduction
+    condition: and(succeeded(), eq(variables['DeployProduction'], 'true'))
+    jobs:
+      - job: SmokeTest
+        displayName: 'Smoke test (optional)'
+        steps:
+          - script: |
+              # Optional: curl health endpoints, run API smoke tests
+              echo "Add smoke tests against prod ingress URL"
+            displayName: 'Smoke test placeholder'

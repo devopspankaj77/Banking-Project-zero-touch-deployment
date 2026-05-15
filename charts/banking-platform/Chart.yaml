@@ -1,0 +1,12 @@
+apiVersion: v2
+name: banking-platform
+description: Modern digital banking microservices on AKS
+version: 1.0.0
+appVersion: "1.0.0"
+keywords:
+  - banking
+  - microservices
+  - istio
+  - flagger
+maintainers:
+  - name: Platform Team

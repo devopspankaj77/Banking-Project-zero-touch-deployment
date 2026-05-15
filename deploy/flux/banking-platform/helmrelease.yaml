@@ -1,0 +1,51 @@
+# HelmRelease – deploys the banking-platform Helm chart from Git (same as Argo CD banking-apps-prod).
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: banking-platform-prod
+  namespace: flux-system
+spec:
+  interval: 5m
+  chart:
+    spec:
+      chart: charts/banking-platform
+      sourceRef:
+        kind: GitRepository
+        name: banking-platform
+        namespace: flux-system
+      interval: 1m
+  valuesFrom:
+    - kind: ConfigMap
+      name: banking-platform-prod-values
+      optional: true
+  values:
+    global:
+      namespace: banking
+    mesh:
+      provider: istio
+    canary:
+      enabled: true
+      accountsService: true
+      apiGateway: true
+  targetNamespace: banking
+  install:
+    createNamespace: true
+  upgrade:
+    remediation:
+      retries: 3
+---
+# Optional: use a ConfigMap for values (e.g. image tags) instead of inline.
+# apiVersion: v1
+# kind: ConfigMap
+# metadata:
+#   name: banking-platform-prod-values
+#   namespace: flux-system
+# data:
+#   values.yaml: |
+#     accountsService:
+#       image:
+#         tag: v1.0.0
+#     apiGateway:
+#       image:
+#         tag: v1.0.0
+# ---

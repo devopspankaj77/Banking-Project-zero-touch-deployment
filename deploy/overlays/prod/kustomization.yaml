@@ -1,0 +1,22 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: banking
+resources:
+  - ../../base
+  - istio-gateway.yaml
+  - peer-auth-strict.yaml
+  - destination-rules.yaml
+  - canary-accounts-service.yaml
+  - canary-api-gateway.yaml
+images:
+  - name: acrbankingplatformprodxyz.azurecr.io/accounts-service:latest
+    newName: YOUR_ACR.azurecr.io/accounts-service
+    newTag: v1.0.0
+  - name: acrbankingplatformprodxyz.azurecr.io/transactions-service:latest
+    newName: YOUR_ACR.azurecr.io/transactions-service
+    newTag: v1.0.0
+  - name: acrbankingplatformprodxyz.azurecr.io/api-gateway:latest
+    newName: YOUR_ACR.azurecr.io/api-gateway
+    newTag: v1.0.0
+commonLabels:
+  environment: prod

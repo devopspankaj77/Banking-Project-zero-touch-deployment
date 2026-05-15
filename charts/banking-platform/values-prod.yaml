@@ -1,0 +1,30 @@
+global:
+  namespace: banking
+
+accountsService:
+  replicas: 2
+  image:
+    tag: v1.0.0
+
+transactionsService:
+  replicas: 2
+  image:
+    tag: v1.0.0
+  # Use secrets synced by External Secrets Operator from Key Vault
+  redisSecretName: "redis-credentials"
+  databaseSecretName: "db-credentials"
+
+apiGateway:
+  replicas: 2
+  image:
+    tag: v1.0.0
+
+istio:
+  mtls: STRICT
+  gateway:
+    hosts: ["api.banking.example.com"]
+
+canary:
+  enabled: true
+  accountsService: true
+  apiGateway: true

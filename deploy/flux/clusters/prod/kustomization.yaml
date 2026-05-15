@@ -1,0 +1,9 @@
+# Root Kustomization for prod cluster – applies sources, then banking-app and (optionally) flagger/observability.
+# Bootstrap with: flux bootstrap github --path=deploy/flux/clusters/prod ...
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../sources/git-repository.yaml
+  - ../../banking-platform/helmrelease.yaml
+  # - ../../flagger/helmrelease.yaml
+  # - ../../observability/kustomization.yaml

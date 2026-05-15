@@ -1,0 +1,52 @@
+{{- if and .Values.canary.enabled .Values.canary.apiGateway }}
+apiVersion: flagger.app/v1beta1
+kind: Canary
+metadata:
+  name: api-gateway
+  namespace: {{ .Values.global.namespace }}
+spec:
+  targetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: api-gateway
+  service:
+    port: 80
+    targetPort: 8080
+  analysis:
+    interval: 1m
+    threshold: 5
+    maxWeight: 50
+    stepWeight: 10
+    {{- if include "banking-platform.linkerd" . }}
+    metrics:
+      - name: success-rate
+        templateRef:
+          name: success-rate
+          namespace: {{ .Values.global.namespace }}
+        thresholdRange:
+          min: 99
+        interval: 1m
+        templateVariables:
+          direction: inbound
+      - name: latency
+        templateRef:
+          name: latency
+          namespace: {{ .Values.global.namespace }}
+        thresholdRange:
+          max: 500
+        interval: 1m
+        templateVariables:
+          direction: inbound
+    {{- else }}
+    metrics:
+      - name: request-success-rate
+        thresholdRange:
+          min: 99
+        interval: 1m
+      - name: request-duration
+        thresholdRange:
+          max: 500
+        interval: 1m
+    {{- end }}
+  progressDeadlineSeconds: 600
+{{- end }}

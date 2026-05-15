@@ -1,0 +1,4 @@
+# NonProd overrides – image tag updated by CI pipeline for zero-touch deploy
+# Pipeline sets global.imageTag to $(Build.BuildId) and pushes to Git; ArgoCD auto-syncs.
+global:
+  imageTag: "latest"

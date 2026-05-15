@@ -1,0 +1,10 @@
+{{- if and .Values.istio (include "banking-platform.istio" .) }}
+apiVersion: security.istio.io/v1beta1
+kind: PeerAuthentication
+metadata:
+  name: default
+  namespace: {{ .Values.global.namespace }}
+spec:
+  mtls:
+    mode: {{ .Values.istio.mtls | default "PERMISSIVE" }}
+{{- end }}

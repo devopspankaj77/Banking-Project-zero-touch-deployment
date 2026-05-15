@@ -1,0 +1,25 @@
+# ------------------------------------------------------------------------------
+# Production – sample values. Copy to terraform.tfvars and set real values.
+# Never commit terraform.tfvars if it contains secrets.
+# ------------------------------------------------------------------------------
+
+name_prefix         = "banking"
+environment         = "prod"
+location            = "East US"
+address_space_spoke = "10.1.0.0/16"
+kubernetes_version  = "1.28"
+project_name        = "banking-platform"
+
+aks_system_node_count = 2
+aks_system_vm_size    = "Standard_D4s_v3"
+
+sql_admin_login    = "sqladmin"
+sql_admin_password = "CHANGE_ME_StrongP@ssw0rd"  # Use secret manager or env: TF_VAR_sql_admin_password
+sql_sku_name       = "S2"
+
+redis_capacity = 1
+
+tags_extra = {
+  CostCenter = "platform"
+  Owner      = "platform-team"
+}

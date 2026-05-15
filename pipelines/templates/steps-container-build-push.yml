@@ -1,0 +1,57 @@
+# Steps for container build, scan, SBOM, push. Use in a job with strategy.matrix.Service
+parameters:
+  acrLoginServer: $(ACR_LOGIN_SERVER)
+  imageTag: $(Build.BuildId)
+  failOnTrivyHigh: true
+  signImages: false
+
+steps:
+  - task: Docker@2
+    inputs:
+      command: 'build'
+      Dockerfile: 'apps/$(Service)/Dockerfile'
+      buildContext: 'apps/$(Service)'
+      repository: '$(Service)'
+      containerRegistry: '$(ACR_SERVICE_CONNECTION)'
+      tags: |
+        ${{ parameters.imageTag }}
+    displayName: 'Build image $(Service)'
+
+  - task: Trivy@1
+    inputs:
+      imageType: 'DockerImage'
+      imageRef: '${{ parameters.acrLoginServer }}/$(Service):${{ parameters.imageTag }}'
+      severity: 'CRITICAL,HIGH'
+      exitCode: ${{ parameters.failOnTrivyHigh && '1' || '0' }}
+    displayName: 'Container scan (Trivy) – fail on HIGH/CRITICAL'
+
+  - script: |
+      TRIVY_VERSION="${TRIVY_VERSION:-0.52.0}"
+      if ! command -v trivy &>/dev/null; then
+        curl -sSfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh | sh -s -- -b /usr/local/bin "v${TRIVY_VERSION}"
+      fi
+      trivy image --format cyclonedx -o "sbom-image-$(Service).json" "${{ parameters.acrLoginServer }}/$(Service):${{ parameters.imageTag }}"
+      ls -la "sbom-image-$(Service).json"
+    displayName: 'Generate image SBOM (Trivy CycloneDX)'
+
+  - task: PublishPipelineArtifact@1
+    inputs:
+      targetPath: 'sbom-image-$(Service).json'
+      artifact: 'sbom-image-$(Service)'
+      publishLocation: 'pipeline'
+    displayName: 'Publish image SBOM'
+
+  - task: Docker@2
+    inputs:
+      command: 'push'
+      containerRegistry: '$(ACR_SERVICE_CONNECTION)'
+      repository: '$(Service)'
+      tags: '${{ parameters.imageTag }}'
+    displayName: 'Push to ACR'
+
+  - script: |
+      if [ "${{ parameters.signImages }}" != "true" ]; then exit 0; fi
+      which cosign || (curl -sSfL https://raw.githubusercontent.com/sigstore/cosign/main/install.sh | sh)
+      echo "Image signing: set SignImages=true and configure COSIGN_* variables"
+    displayName: 'Sign image (Cosign)'
+    condition: eq(${{ parameters.signImages }}, true)

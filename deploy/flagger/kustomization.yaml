@@ -1,0 +1,7 @@
+# Flagger controller: install via Helm (see README)
+# helm repo add flagger https://flagger.app
+# helm install flagger flagger/flagger -n istio-system --set meshProvider=istio
+# Canary resources for prod are in deploy/overlays/prod/canary-*.yaml (banking namespace)
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources: []

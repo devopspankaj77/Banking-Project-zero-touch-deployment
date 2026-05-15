@@ -1,0 +1,17 @@
+# Use with: helm install -f values.yaml -f values-linkerd.yaml
+# Or ArgoCD: valueFiles: [values.yaml, values-linkerd.yaml]
+# Deploy Linkerd control plane and Linkerd Viz first; install Flagger with meshProvider=linkerd.
+
+global:
+  namespace: banking
+
+mesh:
+  provider: linkerd
+
+# Istio CRs are not rendered when mesh.provider=linkerd
+istio: {}
+
+canary:
+  enabled: true
+  accountsService: true
+  apiGateway: true

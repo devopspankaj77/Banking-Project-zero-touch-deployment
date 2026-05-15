@@ -1,0 +1,68 @@
+# Velero – backup and restore. Configure Azure storage and credentials before enabling Schedule.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: velero
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  project: default
+  source:
+    chart: velero
+    repoURL: https://vmware-tanzu.github.io/helm-charts
+    targetRevision: "5.0.2"
+    helm:
+      values: |
+        initContainers:
+          - name: velero-plugin-for-microsoft-azure
+            image: velero/velero-plugin-for-microsoft-azure:v1.8.0
+            imagePullPolicy: IfNotPresent
+            volumeMounts:
+              - mountPath: /target
+                name: plugins
+        configuration:
+          backupStorageLocation:
+            - name: default
+              provider: azure
+              bucket: velero
+              config:
+                resourceGroup: YOUR_RG
+                storageAccount: YOUR_STORAGE_ACCOUNT
+              default: true
+          volumeSnapshotLocation:
+            - name: default
+              provider: azurerm
+              config:
+                resourceGroup: YOUR_RG
+        credentials:
+          useSecret: true
+          name: cloud-credentials
+          secretContents: {}  # Populate with Azure credentials or use workload identity
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: velero
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+---
+# Schedule(s) – uncomment after Velero and storage are configured
+# apiVersion: argoproj.io/v1alpha1
+# kind: Application
+# metadata:
+#   name: velero-schedules
+#   namespace: argocd
+# spec:
+#   project: default
+#   source:
+#     repoURL: https://github.com/YOUR_ORG/banking-platform.git
+#     targetRevision: main
+#     path: deploy/velero
+#   destination:
+#     server: https://kubernetes.default.svc
+#     namespace: velero
+#   syncPolicy:
+#     automated: { prune: true, selfHeal: true }

@@ -1,0 +1,97 @@
+{{- if .Values.transactionsService.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: transactions-service
+  namespace: {{ .Values.global.namespace }}
+  labels:
+    app: transactions-service
+    app.kubernetes.io/name: transactions-service
+    {{- include "banking-platform.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.transactionsService.replicas }}
+  selector:
+    matchLabels:
+      app: transactions-service
+  template:
+    metadata:
+      labels:
+        app: transactions-service
+        version: v1
+    spec:
+      containers:
+        - name: transactions-service
+          image: {{ include "banking-platform.image" (dict "root" . "image" .Values.transactionsService.image) }}
+          ports:
+            - containerPort: 8080
+          env:
+            - name: SERVER_PORT
+              value: "8080"
+            {{- if .Values.transactionsService.redisSecretName }}
+            - name: REDIS_CONNECTION_STRING
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.transactionsService.redisSecretName }}
+                  key: connection-string
+                  optional: true
+            {{- end }}
+            {{- if .Values.transactionsService.databaseSecretName }}
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.transactionsService.databaseSecretName }}
+                  key: connection-string
+                  optional: true
+            {{- end }}
+          resources:
+            {{- toYaml .Values.transactionsService.resources | nindent 12 }}
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8080
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: 8080
+            initialDelaySeconds: 5
+            periodSeconds: 5
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: transactions-service
+  namespace: {{ .Values.global.namespace }}
+  labels:
+    app: transactions-service
+spec:
+  ports:
+    - port: 80
+      targetPort: 8080
+      name: http
+  selector:
+    app: transactions-service
+{{- if .Values.transactionsService.autoscaling.enabled }}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: transactions-service
+  namespace: {{ .Values.global.namespace }}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: transactions-service
+  minReplicas: {{ .Values.transactionsService.autoscaling.minReplicas }}
+  maxReplicas: {{ .Values.transactionsService.autoscaling.maxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ .Values.transactionsService.autoscaling.targetCPUUtilizationPercentage }}
+{{- end }}
+{{- end }}

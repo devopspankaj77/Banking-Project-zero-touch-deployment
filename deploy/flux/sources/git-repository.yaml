@@ -1,0 +1,24 @@
+# GitRepository – source of truth for this repo.
+# Used by Kustomizations and HelmReleases that reference this source.
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: GitRepository
+metadata:
+  name: banking-platform
+  namespace: flux-system
+spec:
+  interval: 1m
+  url: https://github.com/YOUR_ORG/banking-platform
+  ref:
+    branch: main
+  secretRef:
+    name: git-credentials   # optional; create for private repo
+---
+# Optional: HelmRepository for Istio/Flagger/Linkerd from upstream
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: HelmRepository
+metadata:
+  name: flagger
+  namespace: flux-system
+spec:
+  interval: 5m
+  url: https://flagger.app

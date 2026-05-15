@@ -1,0 +1,159 @@
+# Enterprise CI Pipeline – Build, Test, Security, SBOM, Container, Publish
+# Uses reusable templates; quality gates at each stage.
+# Variable group: banking-platform-shared (ACR_LOGIN_SERVER, ACR_SERVICE_CONNECTION, SONAR_*)
+
+trigger:
+  branches:
+    include:
+      - main
+      - develop
+  paths:
+    include:
+      - apps/**
+      - pipelines/**
+      - charts/**
+
+pr:
+  branches:
+    include:
+      - main
+      - develop
+  paths:
+    include:
+      - apps/**
+      - pipelines/**
+
+pool:
+  vmImage: 'ubuntu-latest'
+
+variables:
+  - group: banking-platform-shared
+  - name: imageTag
+    value: $(Build.BuildId)
+  - name: skipComponentGovernanceDetection
+    value: true
+
+stages:
+  # ---------------------------------------------------------------------------
+  # Stage 1: Build & Unit Test (quality gate: tests must pass)
+  # ---------------------------------------------------------------------------
+  - stage: Build
+    displayName: 'Build & Test'
+    jobs:
+      - template: templates/job-build-test.yml
+        parameters:
+          nodeVersion: '20.x'
+          appPaths:
+            - apps/accounts-service
+            - apps/transactions-service
+            - apps/api-gateway
+
+  # ---------------------------------------------------------------------------
+  # Stage 2: Security scans – dependency, secrets, optional SAST (parallel with SBOM)
+  # ---------------------------------------------------------------------------
+  - stage: Security
+    displayName: 'Security Scans'
+    dependsOn: Build
+    jobs:
+      - template: templates/job-security-scan.yml
+        parameters:
+          appPaths:
+            - apps/accounts-service
+            - apps/transactions-service
+            - apps/api-gateway
+          failOnDependencyHigh: true
+          runSecretsScan: true
+          runSast: false  # set true and add SonarCloud variable group for SAST
+
+  # ---------------------------------------------------------------------------
+  # Stage 3: SBOM generation (app dependencies – CycloneDX)
+  # ---------------------------------------------------------------------------
+  - stage: SBOM
+    displayName: 'Generate SBOM'
+    dependsOn: Build
+    jobs:
+      - template: templates/job-sbom.yml
+        parameters:
+          appPaths:
+            - apps/accounts-service
+            - apps/transactions-service
+            - apps/api-gateway
+
+  # ---------------------------------------------------------------------------
+  # Stage 4: Container build, scan, image SBOM, push (runs after Security + SBOM)
+  # ---------------------------------------------------------------------------
+  - stage: Container
+    displayName: 'Container Build & Push'
+    dependsOn:
+      - Security
+      - SBOM
+    jobs:
+      - job: BuildPushImages
+        displayName: 'Build, Scan, SBOM, Push'
+        strategy:
+          matrix:
+            Service:
+              - accounts-service
+              - transactions-service
+              - api-gateway
+        steps:
+          - template: templates/steps-container-build-push.yml
+            parameters:
+              acrLoginServer: $(ACR_LOGIN_SERVER)
+              imageTag: $(imageTag)
+              failOnTrivyHigh: true
+              signImages: false  # set true + COSIGN_* for signing
+
+  # ---------------------------------------------------------------------------
+  # Stage 5: Publish consolidated artifacts
+  # ---------------------------------------------------------------------------
+  - stage: Publish
+    displayName: 'Publish Artifacts'
+    dependsOn: Container
+    condition: succeeded()
+    jobs:
+      - job: PublishArtifacts
+        displayName: 'Publish build summary'
+        steps:
+          - script: |
+              echo "## Build Summary" >> build-summary.md
+              echo "- Image tag: $(imageTag)" >> build-summary.md
+              echo "- Services: accounts-service, transactions-service, api-gateway" >> build-summary.md
+              echo "- SBOM: sbom-app-dependencies, sbom-image-*" >> build-summary.md
+              cat build-summary.md
+            displayName: 'Generate build summary'
+          - task: PublishPipelineArtifact@1
+            inputs:
+              targetPath: 'build-summary.md'
+              artifact: 'build-summary'
+              publishLocation: 'pipeline'
+            displayName: 'Publish build summary'
+
+  # ---------------------------------------------------------------------------
+  # Stage 6: Zero-touch NonProd – update Git with image tag → ArgoCD auto-syncs
+  # ---------------------------------------------------------------------------
+  - stage: UpdateManifests
+    displayName: 'Zero-touch: Update Git (NonProd)'
+    dependsOn: Publish
+    condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'))
+    jobs:
+      - deployment: UpdateNonProdManifest
+        displayName: 'Update values-nonprod.yaml and push'
+        environment: 'nonprod'
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - checkout: self
+                  persistCredentials: true
+                - script: |
+                    TAG="$(imageTag)"
+                    FILE="charts/banking-platform/values-nonprod.yaml"
+                    sed -i.bak "s/imageTag: \".*\"/imageTag: \"${TAG}\"/" "$FILE" && rm -f "${FILE}.bak"
+                    grep -E "imageTag:" "$FILE"
+                  displayName: 'Set image tag in values-nonprod.yaml'
+                - task: GitPush@0
+                  inputs:
+                    commitMessage: 'chore(nonprod): image tag $(imageTag) - zero-touch'
+                    branch: 'main'
+                  displayName: 'Push to Git – ArgoCD auto-syncs'

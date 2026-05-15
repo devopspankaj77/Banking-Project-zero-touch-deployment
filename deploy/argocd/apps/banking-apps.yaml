@@ -1,0 +1,52 @@
+# Banking application workloads – Helm chart (primary)
+# See banking-apps-helm.yaml for Applications that use path: charts/banking-platform.
+# This file is kept for Kustomize-based deploy (deploy/overlays) if needed.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: banking-apps-nonprod
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/YOUR_ORG/banking-platform.git
+    targetRevision: main
+    path: charts/banking-platform
+    helm:
+      valueFiles:
+        - values.yaml
+        - values-nonprod.yaml  # Pipeline updates global.imageTag here for zero-touch
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: banking
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: banking-apps-prod
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/YOUR_ORG/banking-platform.git
+    targetRevision: main
+    path: charts/banking-platform
+    helm:
+      valueFiles:
+        - values.yaml
+        - values-prod.yaml
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: banking
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true

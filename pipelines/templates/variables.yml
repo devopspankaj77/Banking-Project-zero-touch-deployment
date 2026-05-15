@@ -1,0 +1,17 @@
+# Shared variables for enterprise CI/CD pipelines
+# Use in pipeline: variables: - template: templates/variables.yml
+parameters:
+  nodeVersion: '20.x'
+  imageTag: $(Build.BuildId)
+  appPaths: ['apps/accounts-service', 'apps/transactions-service', 'apps/api-gateway']
+  serviceList: ['accounts-service', 'transactions-service', 'api-gateway']
+
+variables:
+  - name: nodeVersion
+    value: ${{ parameters.nodeVersion }}
+  - name: imageTag
+    value: ${{ parameters.imageTag }}
+  - name: appPaths
+    value: ${{ join(' ', parameters.appPaths) }}
+  - name: serviceList
+    value: ${{ join(',', parameters.serviceList) }}

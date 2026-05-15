@@ -1,0 +1,18 @@
+# Velero Schedule – daily backup. Requires Velero installed and configured with Azure storage.
+apiVersion: velero.io/v1
+kind: Schedule
+metadata:
+  name: daily
+  namespace: velero
+spec:
+  schedule: "0 2 * * *"  # 02:00 daily (cron)
+  template:
+    includedNamespaces:
+      - banking
+      - observability
+      - istio-system
+    storageLocation: default
+    volumeSnapshotLocations:
+      - default
+    ttl: 168h  # 7 days retention
+    defaultVolumesToRestic: false

@@ -1,0 +1,40 @@
+# Reusable job: generate SBOM (app dependencies + optional image SBOM)
+parameters:
+  appPaths:
+    - 'apps/accounts-service'
+    - 'apps/transactions-service'
+    - 'apps/api-gateway'
+
+jobs:
+  - job: GenerateSBOM
+    displayName: 'Generate SBOM (Software Bill of Materials)'
+    pool:
+      vmImage: 'ubuntu-latest'
+    steps:
+      - task: UseNodeVersion@0
+        inputs:
+          versionSpec: '20.x'
+        displayName: 'Use Node.js'
+
+      - script: |
+          for dir in ${{ join(' ', parameters.appPaths) }}; do
+            (cd "$dir" && npm ci --ignore-scripts) || exit 1
+          done
+        displayName: 'Restore dependencies'
+
+      - script: |
+          set -e
+          mkdir -p sbom
+          for dir in ${{ join(' ', parameters.appPaths) }}; do
+            name=$(basename "$dir")
+            (cd "$dir" && npx --yes @cyclonedx/cyclonedx-npm --output-file "../../sbom/${name}-dependencies-cyclonedx.json") || exit 1
+          done
+          ls -la sbom/
+        displayName: 'Generate app dependency SBOM (CycloneDX)'
+
+      - task: PublishPipelineArtifact@1
+        inputs:
+          targetPath: 'sbom'
+          artifact: 'sbom-app-dependencies'
+          publishLocation: 'pipeline'
+        displayName: 'Publish app dependency SBOMs'

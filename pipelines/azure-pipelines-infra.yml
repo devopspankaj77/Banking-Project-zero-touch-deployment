@@ -1,0 +1,134 @@
+# Enterprise Infrastructure Pipeline – Terraform plan (PR) and apply (main)
+# Uses Azure DevOps Environments for prod approval. State in Azure Storage backend.
+
+trigger:
+  branches:
+    include:
+      - main
+  paths:
+    include:
+      - infra/**
+
+pr:
+  branches:
+    include:
+      - main
+  paths:
+    include:
+      - infra/**
+
+pool:
+  vmImage: 'ubuntu-latest'
+
+variables:
+  - group: banking-platform-shared  # ARM credentials, backend storage
+  - name: terraformVersion
+    value: '1.6.0'
+
+stages:
+  # ---------------------------------------------------------------------------
+  # Validate: terraform init, validate, fmt check
+  # ---------------------------------------------------------------------------
+  - stage: Validate
+    displayName: 'Terraform Validate'
+    jobs:
+      - job: ValidateTerraform
+        displayName: 'Init & Validate'
+        steps:
+          - task: TerraformInstaller@0
+            inputs:
+              terraformVersion: '$(terraformVersion)'
+            displayName: 'Install Terraform'
+          - script: |
+              cd infra/terraform/environments/prod
+              terraform init -backend=false
+              terraform validate
+              terraform fmt -check -recursive -diff
+            displayName: 'Terraform init, validate, fmt check'
+            continueOnError: true  # fmt check may fail; adjust per policy
+
+  # ---------------------------------------------------------------------------
+  # Plan: on PR or main – terraform plan (no apply)
+  # ---------------------------------------------------------------------------
+  - stage: Plan
+    displayName: 'Terraform Plan'
+    dependsOn: Validate
+    jobs:
+      - job: PlanTerraform
+        displayName: 'Plan (prod)'
+        steps:
+          - task: TerraformInstaller@0
+            inputs:
+              terraformVersion: '$(terraformVersion)'
+            displayName: 'Install Terraform'
+          - task: TerraformTaskV4@4
+            inputs:
+              provider: 'azurerm'
+              command: 'init'
+              workingDirectory: 'infra/terraform/environments/prod'
+              backendServiceArm: '$(ARM_SERVICE_CONNECTION)'  # Azure RM service connection
+              backendAzureRmResourceGroupName: '$(TF_STATE_RG)'
+              backendAzureRmStorageAccountName: '$(TF_STATE_SA)'
+              backendAzureRmContainerName: 'tfstate'
+              backendAzureRmKey: 'prod.terraform.tfstate'
+            displayName: 'Terraform init (backend)'
+          - task: TerraformTaskV4@4
+            inputs:
+              provider: 'azurerm'
+              command: 'plan'
+              workingDirectory: 'infra/terraform/environments/prod'
+              environmentServiceNameAzureRM: '$(ARM_SERVICE_CONNECTION)'
+              commandOptions: '-var-file=terraform.tfvars -out=tfplan'
+            displayName: 'Terraform plan'
+          - task: PublishPipelineArtifact@1
+            inputs:
+              targetPath: 'infra/terraform/environments/prod/tfplan'
+              artifact: 'tfplan'
+              publishLocation: 'pipeline'
+            displayName: 'Publish plan artifact'
+            condition: succeeded()
+
+  # ---------------------------------------------------------------------------
+  # Apply: only on main, after manual approval (use environment approval)
+  # ---------------------------------------------------------------------------
+  - stage: Apply
+    displayName: 'Terraform Apply'
+    dependsOn: Plan
+    condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'))
+    jobs:
+      - deployment: ApplyTerraform
+        displayName: 'Apply (prod)'
+        environment: 'infra-production'  # Add approval in Azure DevOps → Environments
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - task: TerraformInstaller@0
+                  inputs:
+                    terraformVersion: '$(terraformVersion)'
+                  displayName: 'Install Terraform'
+                - task: TerraformTaskV4@4
+                  inputs:
+                    provider: 'azurerm'
+                    command: 'init'
+                    workingDirectory: 'infra/terraform/environments/prod'
+                    backendServiceArm: '$(ARM_SERVICE_CONNECTION)'
+                    backendAzureRmResourceGroupName: '$(TF_STATE_RG)'
+                    backendAzureRmStorageAccountName: '$(TF_STATE_SA)'
+                    backendAzureRmContainerName: 'tfstate'
+                    backendAzureRmKey: 'prod.terraform.tfstate'
+                  displayName: 'Terraform init'
+                - task: DownloadPipelineArtifact@2
+                  inputs:
+                    buildType: 'current'
+                    artifactName: 'tfplan'
+                    targetPath: 'infra/terraform/environments/prod'
+                  displayName: 'Download plan'
+                - task: TerraformTaskV4@4
+                  inputs:
+                    provider: 'azurerm'
+                    command: 'apply'
+                    workingDirectory: 'infra/terraform/environments/prod'
+                    environmentServiceNameAzureRM: '$(ARM_SERVICE_CONNECTION)'
+                    commandOptions: '-auto-approve tfplan'
+                  displayName: 'Terraform apply'

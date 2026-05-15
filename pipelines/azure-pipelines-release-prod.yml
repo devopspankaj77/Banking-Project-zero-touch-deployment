@@ -1,0 +1,49 @@
+# Azure DevOps: Release to production - update prod overlay; ArgoCD + Flagger do canary
+trigger: none
+
+resources:
+  repositories:
+    - repository: self
+
+pool:
+  vmImage: 'ubuntu-latest'
+
+variables:
+  - group: banking-platform-prod
+
+stages:
+  - stage: UpdateProdManifest
+    jobs:
+      - job: UpdateImageTags
+        steps:
+          - checkout: self
+          - script: |
+              # Replace image tags in deploy/overlays/prod/kustomization.yaml
+              # Use pipeline variable $(RELEASE_TAG) or trigger from manual input
+              TAG="${RELEASE_TAG:-$(Build.BuildId)}"
+              echo "##vso[task.setvariable variable=imageTag]$TAG"
+            displayName: 'Set release tag'
+          - task: Bash@3
+            inputs:
+              targetType: 'inline'
+              script: |
+                # Example: yq eval ".images[].newTag = \"$(imageTag)\"" -i deploy/overlays/prod/kustomization.yaml
+                # Or use replacement task; for demo we just echo
+                echo "Would update prod overlay to tag $(imageTag)"
+            displayName: 'Update prod overlay'
+          - task: GitPush@0
+            inputs:
+              commitMessage: 'release: prod image tag $(imageTag)'
+              branch: 'main'
+            displayName: 'Push to Git - ArgoCD will sync and Flagger will canary'
+
+  - stage: WaitForCanary
+    dependsOn: UpdateProdManifest
+    jobs:
+      - job: MonitorFlagger
+        steps:
+          - script: |
+              # Optional: poll ArgoCD/Flagger status or use webhook
+              echo "ArgoCD syncs from Git. Flagger runs canary with quality gates."
+              echo "On success: canary promoted. On failure: auto rollback."
+            displayName: 'Zero-touch: Flagger handles canary/rollback'

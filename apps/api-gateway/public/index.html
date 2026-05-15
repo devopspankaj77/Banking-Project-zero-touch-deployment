@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Banking Platform – Online Banking</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { font-family: system-ui, sans-serif; margin: 0; padding: 1rem; background: #fafafa; color: #333; }
+    .container { max-width: 900px; margin: 0 auto; }
+    h1 { color: #0d47a1; margin-top: 0; }
+    .card { background: #fff; border-radius: 8px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); padding: 1.25rem; margin-bottom: 1rem; }
+    .tabs { display: flex; gap: 0.5rem; margin-bottom: 1rem; flex-wrap: wrap; }
+    .tabs button { padding: 0.5rem 1rem; border: 1px solid #1565c0; background: #fff; color: #1565c0; border-radius: 6px; cursor: pointer; }
+    .tabs button.active { background: #1565c0; color: #fff; }
+    .tabs button:hover:not(.active) { background: #e3f2fd; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { text-align: left; padding: 0.5rem; border-bottom: 1px solid #eee; }
+    th { background: #f5f5f5; }
+    .amount.credit { color: #2e7d32; }
+    .amount.debit { color: #c62828; }
+    form { display: grid; gap: 0.75rem; max-width: 400px; }
+    label { font-weight: 500; }
+    input, select, button { padding: 0.5rem; font-size: 1rem; border: 1px solid #ccc; border-radius: 4px; }
+    button[type="submit"] { background: #1565c0; color: #fff; border: none; cursor: pointer; }
+    button[type="submit"]:hover { background: #0d47a1; }
+    .message { padding: 0.75rem; border-radius: 6px; margin-top: 1rem; }
+    .message.success { background: #e8f5e9; color: #2e7d32; border: 1px solid #a5d6a7; }
+    .message.error { background: #ffebee; color: #c62828; border: 1px solid #ef9a9a; }
+    .hidden { display: none; }
+    .loading { color: #666; }
+    footer { margin-top: 2rem; font-size: 0.875rem; color: #666; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Modern Banking Platform</h1>
+    <p>Accounts, transactions, and online payment flow (demo).</p>
+
+    <div class="tabs">
+      <button type="button" data-tab="accounts">My Accounts</button>
+      <button type="button" data-tab="transactions">Transactions</button>
+      <button type="button" data-tab="transfer">Make a Transfer</button>
+    </div>
+
+    <div id="panel-accounts" class="card hidden">
+      <h2>My Accounts</h2>
+      <div id="accounts-list" class="loading">Loading…</div>
+    </div>
+
+    <div id="panel-transactions" class="card hidden">
+      <h2>Recent Transactions</h2>
+      <div id="transactions-list" class="loading">Loading…</div>
+    </div>
+
+    <div id="panel-transfer" class="card hidden">
+      <h2>Make a Transfer</h2>
+      <form id="transfer-form">
+        <label>From account</label>
+        <select name="fromAccountId" required></select>
+        <label>To account</label>
+        <select name="toAccountId" required></select>
+        <label>Amount (USD)</label>
+        <input type="number" name="amount" step="0.01" min="0.01" required placeholder="0.00">
+        <label>Description (optional)</label>
+        <input type="text" name="description" placeholder="e.g. Rent payment">
+        <button type="submit">Submit Transfer</button>
+      </form>
+      <div id="transfer-message" class="message hidden"></div>
+    </div>
+
+    <footer>
+      Backend: API Gateway → Accounts Service, Transactions Service. Data: mock + optional Azure SQL & Redis.
+    </footer>
+  </div>
+  <script src="app.js"></script>
+</body>
+</html>

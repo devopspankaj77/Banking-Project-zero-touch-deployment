@@ -1,0 +1,7 @@
+# Placeholder for additional shared resources (ConfigMaps, etc.)
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: banking-config
+data:
+  LOG_LEVEL: "info"

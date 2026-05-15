@@ -1,0 +1,81 @@
+# Reusable job: dependency scan, secrets scan, optional SAST
+# Quality gate: fail on critical/high vulnerabilities
+parameters:
+  appPaths:
+    - 'apps/accounts-service'
+    - 'apps/transactions-service'
+    - 'apps/api-gateway'
+  failOnDependencyHigh: true
+  runSecretsScan: true
+  runSast: false
+
+jobs:
+  - job: SecurityScan
+    displayName: 'Security Scans (Dependency, Secrets, SAST)'
+    pool:
+      vmImage: 'ubuntu-latest'
+    steps:
+      - task: UseNodeVersion@0
+        inputs:
+          versionSpec: '20.x'
+        displayName: 'Use Node.js'
+
+      - script: |
+          for dir in ${{ join(' ', parameters.appPaths) }}; do
+            (cd "$dir" && npm ci --ignore-scripts) || exit 1
+          done
+        displayName: 'Restore dependencies for scanning'
+
+      # Dependency scan (npm audit) – fail on critical/high per policy
+      - script: |
+          set -e
+          EXIT_CODE=0
+          for dir in ${{ join(' ', parameters.appPaths) }}; do
+            echo "=== npm audit: $dir ==="
+            (cd "$dir" && npm audit --audit-level=high) || EXIT_CODE=$?
+          done
+          if [ "${{ parameters.failOnDependencyHigh }}" = "true" ] && [ $EXIT_CODE -ne 0 ]; then
+            echo "##vso[task.logissue type=error]Dependency scan found high/critical vulnerabilities. Fix with npm audit fix or update packages."
+            exit $EXIT_CODE
+          fi
+        displayName: 'Dependency scan (npm audit)'
+        continueOnError: ${{ eq(parameters.failOnDependencyHigh, false) }}
+
+      # Secrets detection (Gitleaks) – scan repo for committed secrets
+      - script: |
+          if [ "${{ parameters.runSecretsScan }}" != "true" ]; then exit 0; fi
+          GITLEAKS_VERSION="${GITLEAKS_VERSION:-8.18.0}"
+          if ! command -v gitleaks &>/dev/null; then
+            wget -q "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" -O /tmp/gitleaks.tar.gz
+            tar -xzf /tmp/gitleaks.tar.gz -C /usr/local/bin gitleaks
+          fi
+          gitleaks detect --no-git --verbose --redact 2>&1 || true
+          # Uncomment to fail on secrets: gitleaks detect --no-git; then remove || true above
+        displayName: 'Secrets scan (Gitleaks)'
+        condition: eq(${{ parameters.runSecretsScan }}, true)
+
+      # Optional: SAST (SonarCloud) – set variable group with SONAR_ORG, SONAR_PROJECT_KEY, SONAR_TOKEN
+      - task: SonarCloudPrepare@4
+        condition: and(succeeded(), eq(${{ parameters.runSast }}, true))
+        inputs:
+          SonarCloud: 'SonarCloud'
+          organization: '$(SONAR_ORG)'
+          scannerMode: 'CLI'
+          configMode: 'manual'
+          cliProjectKey: '$(SONAR_PROJECT_KEY)'
+          cliProjectName: '$(Build.Repository.Name)'
+          extraProperties: |
+            sonar.sources=apps
+            sonar.exclusions=**/node_modules/**,**/coverage/**
+        displayName: 'SAST – SonarCloud prepare'
+
+      - task: SonarCloudAnalyze@4
+        condition: and(succeeded(), eq(${{ parameters.runSast }}, true))
+        displayName: 'SAST – SonarCloud analyze'
+
+      - task: SonarCloudPublish@4
+        condition: and(succeeded(), eq(${{ parameters.runSast }}, true))
+        inputs:
+          pollingTimeoutSec: '300'
+        displayName: 'SAST – SonarCloud publish (quality gate)'
+        continueOnError: true

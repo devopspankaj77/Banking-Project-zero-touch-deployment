@@ -1,0 +1,36 @@
+# Flagger Canary - zero-touch promotion/rollback by quality gates
+apiVersion: flagger.app/v1beta1
+kind: Canary
+metadata:
+  name: accounts-service
+  namespace: banking
+spec:
+  targetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: accounts-service
+  service:
+    port: 80
+    targetPort: 8080
+  analysis:
+    interval: 1m
+    threshold: 5
+    maxWeight: 50
+    stepWeight: 10
+    metrics:
+      - name: request-success-rate
+        thresholdRange:
+          min: 99
+        interval: 1m
+      - name: request-duration
+        thresholdRange:
+          max: 500
+        interval: 1m
+    webhooks:
+      - name: smoke-test
+        url: http://flagger-loadtester.banking/
+        timeout: 5s
+        metadata:
+          type: bash
+          cmd: "curl -sd test http://accounts-service-canary.banking/health"
+  progressDeadlineSeconds: 600

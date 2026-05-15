@@ -1,0 +1,77 @@
+global:
+  imageRegistry: ""
+  namespace: banking
+
+# mesh.provider: "istio" (default) | "linkerd"
+mesh:
+  provider: istio
+
+accountsService:
+  enabled: true
+  image:
+    repository: accounts-service
+    tag: latest
+  replicas: 2
+  resources:
+    requests:
+      memory: "64Mi"
+      cpu: "50m"
+    limits:
+      memory: "256Mi"
+      cpu: "500m"
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 10
+    targetCPUUtilizationPercentage: 70
+
+transactionsService:
+  enabled: true
+  image:
+    repository: transactions-service
+    tag: latest
+  replicas: 2
+  # When ESO syncs Key Vault secrets: use redis-credentials / db-credentials
+  redisSecretName: ""      # e.g. redis-credentials
+  databaseSecretName: ""   # e.g. db-credentials
+  resources:
+    requests:
+      memory: "64Mi"
+      cpu: "50m"
+    limits:
+      memory: "256Mi"
+      cpu: "500m"
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 10
+    targetCPUUtilizationPercentage: 70
+
+apiGateway:
+  enabled: true
+  image:
+    repository: api-gateway
+    tag: latest
+  replicas: 2
+  resources:
+    requests:
+      memory: "64Mi"
+      cpu: "50m"
+    limits:
+      memory: "256Mi"
+      cpu: "500m"
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 10
+    targetCPUUtilizationPercentage: 70
+
+istio:
+  mtls: PERMISSIVE
+  gateway:
+    hosts: ["*"]
+
+canary:
+  enabled: false
+  accountsService: false
+  apiGateway: false

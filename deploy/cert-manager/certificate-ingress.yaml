@@ -1,0 +1,15 @@
+# Example Certificate – TLS for Istio Gateway or Ingress.
+# Update dnsNames and issuerRef (e.g. letsencrypt-prod or selfsigned-issuer).
+# Istio Gateway: spec.servers[].tls.credentialName = secretName (same namespace as Gateway).
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: banking-tls
+  namespace: banking
+spec:
+  secretName: banking-tls-secret
+  issuerRef:
+    name: selfsigned-issuer
+    kind: ClusterIssuer
+  dnsNames:
+    - api.banking.example.com

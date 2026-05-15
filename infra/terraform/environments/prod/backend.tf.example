@@ -1,0 +1,10 @@
+# Copy to backend.tf and configure for your state storage.
+# terraform init -backend-config=backend.hcl
+# ------------------------------------------------------------------------------
+# backend "azurerm" {
+#   resource_group_name  = "rg-tfstate"
+#   storage_account_name = "sttfstatebanking"
+#   container_name       = "tfstate"
+#   key                  = "prod.terraform.tfstate"
+# }
+# ------------------------------------------------------------------------------

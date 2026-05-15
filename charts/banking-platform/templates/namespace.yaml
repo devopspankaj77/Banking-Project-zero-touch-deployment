@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ .Values.global.namespace }}
+  labels:
+    {{- include "banking-platform.labels" . | nindent 4 }}
+    {{- if include "banking-platform.istio" . }}
+    istio-injection: enabled
+    {{- end }}
+  {{- if include "banking-platform.linkerd" . }}
+  annotations:
+    linkerd.io/inject: enabled
+  {{- end }}

@@ -1,0 +1,137 @@
+# Azure DevOps: Build, test, SAST, SBOM, container build, Trivy scan, push to ACR
+# SBOM: app dependency SBOM (CycloneDX) per service + container image SBOM (Trivy CycloneDX) per image
+trigger:
+  branches:
+    include:
+      - main
+      - develop
+  paths:
+    include:
+      - apps/*
+      - pipelines/azure-pipelines-build-scan.yml
+
+pool:
+  vmImage: 'ubuntu-latest'
+
+variables:
+  - group: banking-platform-shared  # ACR name, service connection
+  - name: imageTag
+    value: $(Build.BuildId)
+
+stages:
+  - stage: Build
+    jobs:
+      - job: BuildAndTest
+        steps:
+          - task: UseNodeVersion@0
+            inputs:
+              versionSpec: '20.x'
+            displayName: 'Use Node 20'
+          - script: |
+              for dir in apps/accounts-service apps/transactions-service apps/api-gateway; do
+                (cd $dir && npm ci && npm run test) || exit 1
+              done
+            displayName: 'Install and unit test'
+          - script: |
+              mkdir -p sbom
+              for dir in apps/accounts-service apps/transactions-service apps/api-gateway; do
+                name=$(basename $dir)
+                (cd $dir && npx --yes @cyclonedx/cyclonedx-npm --output-file ../../sbom/${name}-dependencies-cyclonedx.json) || exit 1
+              done
+              ls -la sbom/
+            displayName: 'Generate app SBOM (CycloneDX – all dependencies)'
+          - task: PublishPipelineArtifact@1
+            inputs:
+              targetPath: 'sbom'
+              artifact: 'sbom-app-dependencies'
+              publishLocation: 'pipeline'
+            displayName: 'Publish app dependency SBOMs'
+          # Optional: add SonarCloud or Azure DevOps SAST task here
+          # - task: SonarCloudPrepare@4
+          # - task: SonarCloudAnalyze@4
+          # - task: SonarCloudPublish@4
+
+  - stage: ContainerBuild
+    dependsOn: Build
+    jobs:
+      - job: BuildPushImages
+        strategy:
+          matrix:
+            Service:
+              - accounts-service
+              - transactions-service
+              - api-gateway
+        steps:
+          - task: Docker@2
+            inputs:
+              command: 'build'
+              Dockerfile: 'apps/$(Service)/Dockerfile'
+              buildContext: 'apps/$(Service)'
+              repository: '$(Service)'
+              containerRegistry: '$(ACR_SERVICE_CONNECTION)'
+              tags: |
+                $(imageTag)
+            displayName: 'Build container $(Service)'
+          - task: Trivy@1
+            inputs:
+              imageType: 'DockerImage'
+              imageRef: '$(ACR_LOGIN_SERVER)/$(Service):$(imageTag)'
+              severity: 'CRITICAL,HIGH'
+              exitCode: '1'
+            displayName: 'Trivy scan - fail on HIGH/CRITICAL'
+          - script: |
+              TRIVY_VERSION="${TRIVY_VERSION:-0.52.0}"
+              if ! command -v trivy &>/dev/null; then
+                curl -sSfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh | sh -s -- -b /usr/local/bin "v${TRIVY_VERSION}"
+              fi
+              trivy image --format cyclonedx -o sbom-image-$(Service).json "$(ACR_LOGIN_SERVER)/$(Service):$(imageTag)"
+              ls -la sbom-image-$(Service).json
+            displayName: 'Generate container image SBOM (Trivy CycloneDX)'
+          - task: PublishPipelineArtifact@1
+            inputs:
+              targetPath: 'sbom-image-$(Service).json'
+              artifact: 'sbom-image-$(Service)'
+              publishLocation: 'pipeline'
+            displayName: 'Publish image SBOM $(Service)'
+          - task: Docker@2
+            inputs:
+              command: 'push'
+              containerRegistry: '$(ACR_SERVICE_CONNECTION)'
+              repository: '$(Service)'
+              tags: '$(imageTag)'
+            displayName: 'Push to ACR'
+          # Image signing with Cosign (optional – requires COSIGN_PRIVATE_KEY or keyless)
+          - script: |
+              which cosign || (curl -sSfL https://raw.githubusercontent.com/sigstore/cosign/main/install.sh | sh)
+              # Sign with key pair (set COSIGN_PRIVATE_KEY, COSIGN_PASSWORD in pipeline variables)
+              # cosign sign --yes $(ACR_LOGIN_SERVER)/$(Service):$(imageTag)
+              # Or keyless: cosign sign --yes --fulcio-url=... $(ACR_LOGIN_SERVER)/$(Service):$(imageTag)
+              echo "Image signing: configure COSIGN_* variables and uncomment cosign sign above"
+            displayName: 'Sign image (Cosign)'
+            condition: and(succeeded(), eq(variables['SignImages'], 'true'))
+
+  # Zero-touch: update Git with new image tag → ArgoCD auto-syncs → Flagger canary (prod)
+  - stage: UpdateManifests
+    dependsOn: ContainerBuild
+    condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'))
+    jobs:
+      - deployment: UpdateNonProdManifest
+        environment: 'nonprod'
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - checkout: self
+                  persistCredentials: true
+                - script: |
+                    TAG="$(imageTag)"
+                    FILE="charts/banking-platform/values-nonprod.yaml"
+                    # Replace current imageTag value (placeholder or previous build id) with new tag
+                    sed -i.bak "s/imageTag: \".*\"/imageTag: \"${TAG}\"/" "$FILE" && rm -f "${FILE}.bak"
+                    grep -E "imageTag:" "$FILE"
+                  displayName: 'Set image tag in values-nonprod.yaml (zero-touch)'
+                - task: GitPush@0
+                  inputs:
+                    commitMessage: 'chore(nonprod): image tag $(imageTag) - zero-touch'
+                    branch: 'main'
+                  displayName: 'Push to Git – ArgoCD will auto-sync'

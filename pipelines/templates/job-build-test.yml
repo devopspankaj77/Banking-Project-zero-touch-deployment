@@ -1,0 +1,36 @@
+# Reusable job: restore, build, unit test, publish test results
+parameters:
+  nodeVersion: '20.x'
+  appPaths:
+    - 'apps/accounts-service'
+    - 'apps/transactions-service'
+    - 'apps/api-gateway'
+
+jobs:
+  - job: BuildAndTest
+    displayName: 'Build & Unit Test'
+    pool:
+      vmImage: 'ubuntu-latest'
+    steps:
+      - task: UseNodeVersion@0
+        inputs:
+          versionSpec: ${{ parameters.nodeVersion }}
+        displayName: 'Use Node.js'
+
+      - script: |
+          set -e
+          for dir in ${{ join(' ', parameters.appPaths) }}; do
+            echo "=== Building and testing $dir ==="
+            (cd "$dir" && npm ci && npm run test) || exit 1
+          done
+        displayName: 'Install dependencies and run unit tests'
+
+      - task: PublishTestResults@2
+        condition: always()
+        inputs:
+          testResultsFormat: 'JUnit'
+          testResultsFiles: '**/test-results/**/*.xml'
+          failTaskOnFailedTests: true
+          testRunTitle: 'Unit Tests'
+        displayName: 'Publish test results'
+        continueOnError: true

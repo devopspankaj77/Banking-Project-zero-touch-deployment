@@ -1,0 +1,9 @@
+variable "project" { type = string }
+variable "location" { type = string }
+variable "environment" { type = string }
+variable "resource_group_name" { type = string }
+variable "spoke_address_space" { type = string }
+variable "hub_vnet_id" { type = string }
+variable "acr_id" { type = string }
+variable "kubernetes_version" { type = string }
+variable "tags" { type = map(string) }

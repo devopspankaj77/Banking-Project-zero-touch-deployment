@@ -1,0 +1,9 @@
+# mTLS: PERMISSIVE in nonprod for easier debugging; use STRICT in prod
+apiVersion: security.istio.io/v1beta1
+kind: PeerAuthentication
+metadata:
+  name: default
+  namespace: banking
+spec:
+  mtls:
+    mode: PERMISSIVE
